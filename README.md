@@ -12,6 +12,7 @@ Aplicación Next.js para administrar productos, cantidades, precios, fechas e im
 3. En `.env.local`, configura `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` con los valores de tu proyecto Supabase.
 4. En Supabase → SQL Editor, ejecuta `supabase/schema.sql`.
 5. Para activar subtipos, galerías, edición de términos y métricas, ejecuta `supabase/phase2-catalog-management.sql` en el MISMO proyecto Supabase que usa el catálogo. Si ya habías ejecutado una versión anterior, vuelve a ejecutar este archivo actualizado: agrega `purchase_price` de forma compatible y no borra los datos existentes.
+6. Para activar las dos cuentas históricas permanentes, ejecuta `supabase/inventory-history.sql`. Esta migración crea una tabla separada y un trigger; no modifica la tabla `products` ni las cuentas actuales. Al instalarse, toma como punto de partida los productos existentes. Desde entonces, cada alta o edición actualiza la fotografía financiera del producto y cada eliminación conserva su último valor.
 6. Despliega también el ZIP actualizado del catálogo para mostrar el contador de visitas y personas en línea.
 5. Inicia con `npm run dev` y abre `http://localhost:3000`.
 
@@ -41,20 +42,10 @@ La pantalla de acceso actual solo solicita un nombre y no autentica realmente al
 ### Precios separados
 El inventario distingue `price` (precio de venta que sigue usando el catálogo público) y `purchase_price` (costo de compra para el control interno). Ejecuta la migración `supabase/phase2-catalog-management.sql` antes de usar el nuevo formulario. Los productos existentes reciben `purchase_price = 0` porque el sistema anterior no guardaba su costo; edítalos para registrar el costo real. La presencia en línea se actualiza cada 10 segundos en el panel.
 
-## Diagnóstico de carga de imágenes
 
-En el formulario para agregar o editar un producto, selecciona una imagen y pulsa **Probar lectura y subida de imagen**. La prueba verifica que el navegador pueda leer el archivo, lo sube temporalmente al bucket `productos` de Supabase Storage y consulta su URL pública. Después intenta eliminar el archivo de diagnóstico. Si algo falla, muestra en pantalla en qué etapa ocurrió y el mensaje devuelto por el navegador o Supabase.
+### Sobre las cuentas históricas
 
-
-## Mantenimiento automático de Supabase (72 horas)
-
-Esta versión incorpora una tarea programada de Vercel que se ejecuta diariamente, incluso cuando nadie abre el inventario. Cada ejecución hace una comprobación pequeña en Supabase; el procedimiento registra un pulso de mantenimiento únicamente cuando han pasado al menos 72 horas desde la última escritura real en las tablas compartidas. Las escrituras de productos, términos, visitas del catálogo, eventos del calendario y gastos reinician la referencia de actividad.
-
-### Activación obligatoria
-1. En el SQL Editor del mismo proyecto Supabase, ejecuta `supabase/keepalive.sql` después de las migraciones que crean `catalog_terms` y `catalog_visitors`.
-2. En Vercel → Settings → Environment Variables, agrega `SUPABASE_SERVICE_ROLE_KEY` con la clave `service_role` del proyecto Supabase. Esta clave es secreta: no debe tener prefijo `NEXT_PUBLIC_`, no debe incluirse en el código del navegador ni subirse a GitHub.
-3. Agrega `CRON_SECRET` con una cadena aleatoria larga. Usa el mismo valor para proteger la tarea programada.
-4. Despliega de nuevo el proyecto. `vercel.json` programa `/api/maintenance` diariamente a las 09:00 UTC. Vercel envía el encabezado Bearer con `CRON_SECRET`.
-5. En Vercel → Settings → Cron Jobs, comprueba que aparezca `/api/maintenance`. Revisa sus ejecuciones y errores después del primer día.
-
-La tarea no modifica productos ni datos del catálogo. El endpoint rechaza solicitudes sin el secreto. La función SQL solo puede ejecutarse con el rol `service_role`. Esto reduce el riesgo de pausa por inactividad, pero no constituye una garantía de disponibilidad: Supabase puede aplicar límites, cambios de política o pausas por otros motivos. La consulta diaria ya es una solicitud real a Supabase; el pulso de mantenimiento de la tabla se registra solo al superar las 72 horas sin escrituras de usuario.
+- **Ganancia neta histórica:** suma de (precio de venta − costo de compra) × cantidad, usando la última fotografía registrada de cada producto.
+- **Venta bruta histórica:** suma de precio de venta × cantidad, antes de descontar la inversión.
+- Los productos eliminados siguen incluidos con los últimos datos guardados. Si se edita la cantidad o los precios de un producto que sigue activo, su fotografía y su aporte histórico se recalculan automáticamente.
+- El historial comienza al ejecutar `inventory-history.sql`: no puede recuperar ediciones o productos que ya se habían eliminado antes de esa fecha. Tampoco equivale a un libro de ventas: la aplicación todavía no registra transacciones individuales de venta.

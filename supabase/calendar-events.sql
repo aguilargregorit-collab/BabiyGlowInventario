@@ -4,11 +4,15 @@ create table if not exists public.calendar_events (
   title text not null check (char_length(title) between 1 and 100),
   event_date date not null,
   description text not null default '',
-  theme text not null default 'confetti' check (theme in ('confetti','christmas','halloween','hearts','sparkles')),
+  theme text not null default 'confetti' check (theme in ('confetti','christmas','christmas-design','feliz-navidad','halloween','hearts','sparkles')),
   active boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- Temáticas visuales de Navidad compartidas por inventario y catálogo.
+alter table public.calendar_events drop constraint if exists calendar_events_theme_check;
+alter table public.calendar_events add constraint calendar_events_theme_check
+  check (theme in ('confetti','christmas','christmas-design','feliz-navidad','halloween','hearts','sparkles'));
 alter table public.calendar_events enable row level security;
 -- Compatibilidad con el inventario actual, que usa un usuario local y no Supabase Auth.
 -- Antes de usarlo comercialmente, migra el acceso a Supabase Auth y restringe escritura.
